@@ -1,20 +1,24 @@
 # AExtendedScript
 
-After Effects에서 스크립트로 레이어에 Curves를 추가하는 건 간단합니다. 그런데 정작 그래프에 찍어놓은 점 하나를 옮기려고 하면 `CUSTOM_VALUE`에서 막히게 됩니다.
+After Effects의 ExtendScript에 몇 가지 기능을 추가해주는 플러그인(AEGP)입니다.
 
-**AExtendedScript**는 이런 작업들을 기존에 쓰던 JSX에서 할 수 있도록 만든 After Effects용 플러그인(AEGP)입니다. `AExtendedScript.aex` 하나만 설치하면 `app`을 쓰듯이 `appx`를 바로 가져다 쓰실 수 있습니다.
-
-## 처음엔 프레임 한 장이 필요했습니다
-
-제가 만들던 Extension에서 컴포지션의 현재 프레임을 이미지로 가져올 일이 있었습니다. 이왕 만드는 김에 다른 툴에서도 한 줄이면 가져다 쓸 수 있게 해두자 싶었습니다.
+제가 만들던 익스텐션에서 컴포지션의 현재 프레임을 이미지로 받아올 일이 있었는데, 이왕 만드는 김에 다른 스크립트에서도 아래처럼 불러다 쓸 수 있게 해두었습니다.
 
 ```javascript
 var preview = appx.getCurrentCompView();
 ```
 
-이렇게 하면 타임라인에서 현재 보고 있는 프레임을 PNG로 렌더링해서 Base64 문자열로 돌려줍니다. 프리뷰 해상도를 Half나 Quarter로 내려놓은 상태에서 원본 크기의 이미지가 필요하다면 괄호 안에 `true`를 넣어주시면 됩니다.
+`preview`에는 현재 프레임의 PNG 이미지를 Base64로 인코딩한 문자열이 들어갑니다.
 
-파일로 저장하고 싶을 때는 아래처럼 쓰시면 됩니다.
+1920×1080짜리 컴포지션을 Quarter로 놓고 작업 중이라면 480×270짜리 이미지가 나옵니다. 원본 크기로 받으시려면 Quarter로 놔둔 채로 `appx.getCurrentCompView(true)`로 호출해주세요.
+
+## 설치
+
+현재 1.0 릴리즈를 준비 중입니다. 테스트에 사용한 환경은 Windows x64, After Effects 2026 영문판(`26.5x89`, `en_US`)입니다.
+
+After Effects를 종료하고 설치 폴더의 `Support Files\Plug-ins` 안에 `AExtendedScript.aex` 파일 하나만 넣어주세요. 다시 실행하면 기본 ExtendScript 엔진(`main`)에 `appx`가 자동으로 등록됩니다.
+
+아래 코드를 `.jsx`로 저장해주세요. 컴포지션을 하나 열고 **File → Scripts → Run Script File**에서 방금 저장한 파일을 실행해보세요.
 
 ```javascript
 var path = Folder.temp.fsName + "/AEX-" + new Date().getTime() + ".png";
@@ -22,29 +26,30 @@ var result = appx.storeCurrentCompView(path, true);
 alert(result.success ? result.path : result.err);
 ```
 
-## 지금은 이런 작업도 할 수 있습니다
+현재 프레임이 임시 폴더에 PNG로 저장되고 파일 경로가 표시됩니다.
 
-- **Curves, Levels, Hue/Saturation**에서 제어점이나 감마, 특정 색상 범위의 채도 등을 읽고 바꿀 수 있습니다. 원하는 시간에 키프레임을 찍거나 이미 찍혀 있는 키의 값만 수정할 수도 있습니다.
-- **Shape의 Gradient Fill과 Gradient Stroke**에 색상과 불투명도 Stop을 지정하고 키프레임을 편집할 수 있습니다. 1.0에서는 레이어에 추가해둔 **Gradient Overlay**가 켜져 있으면 같은 방식으로 편집할 수 있습니다. 현재 Stop 값은 프로젝트를 저장한 뒤 AEP에서 읽을 수 있습니다.
-- **Expression Controls**의 Slider, Angle, Checkbox, Dropdown 등을 구분하고 값과 키프레임, 표현식을 다룰 수 있습니다. Dropdown은 선택값과 메뉴 항목을 각각 바꿀 수 있습니다.
-- **메뉴 명령**은 이름으로 검색하고 별칭으로 실행할 수 있습니다. 현재 22개 명령을 확인했습니다. 가장 최근에 사용한 컴포지션을 찾거나 타임라인의 레이어명과 소스명 표시를 전환하는 기능도 있습니다.
+## 이펙트와 그라디언트
 
-## 설치하고 실행해보기
+스크립트로 레이어에 Curves를 추가하는 건 간단한데, 막상 커브를 그리려고 보면 프로퍼티의 타입이 `CUSTOM_VALUE`라서 `setValue()`에 점의 좌표를 넣어줄 수가 없습니다.
 
-현재 **1.0 릴리스를 준비 중**입니다. 지금까지 동작을 확인한 환경은 Windows x64, After Effects 2026 `26.5x89` 영문판(`en_US`)입니다.
+그래서 `appx.effectManager`에 Curves의 제어점을 읽고 수정하는 기능을 추가했습니다. Levels에서 감마 값만 바꾸거나 Hue/Saturation에서 빨간색 계열의 채도만 낮추는 것도 가능합니다. 세 이펙트 모두 키프레임을 새로 찍거나 기존 키의 값을 읽고 수정할 수 있습니다.
 
-1. After Effects를 종료하고 설치 폴더의 `Support Files\Plug-ins` 안에 `AExtendedScript.aex`를 복사해주세요.
-2. After Effects를 다시 실행한 다음 컴포지션을 열고 저장할 프레임으로 이동해주세요.
-3. 위의 파일 저장 예제를 `.jsx`로 저장하고 **File → Scripts → Run Script File**에서 실행해주세요. 임시 폴더에 PNG가 저장되고 파일 경로가 표시됩니다.
+그라디언트는 Shape Layer의 Gradient Fill과 Gradient Stroke를 지원하고, 이번에 Layer Styles의 Gradient Overlay도 추가했습니다. Gradient Overlay를 켜둔 상태에서 Colors 프로퍼티를 `appx.propertyManager.applyGradientPreset()`의 첫 번째 인자로 넘겨주세요.
 
-별도의 Startup 스크립트를 설치할 필요는 없습니다. AE의 기본 ExtendScript 엔진인 `main`에서 `appx`가 자동으로 등록됩니다.
+색상과 불투명도를 지정하고 키프레임을 찍거나 수정하는 건 가능합니다만, 기존 그라디언트의 각 점에 어떤 값이 들어있는지 확인하려면 아직은 AEP 파일을 저장해서 따로 읽어와야 합니다.
 
-## 앞으로는
+## 기타 기능
 
-같은 `CUSTOM_VALUE`라고 해도 Curves에 찍어놓은 점과 Hue/Saturation에서 지정한 색상 범위는 값을 저장하는 방식부터 다릅니다. 때문에 앞으로도 제가 툴을 만들면서 필요했던 이펙트부터 하나씩 지원해 나가려고 합니다.
+| API | 용도 |
+| --- | --- |
+| `appx.propertyManager` | Slider, Angle, Checkbox 등 Expression Controls 구분과 값·키프레임·표현식 편집, Dropdown의 선택값과 메뉴 항목 변경 |
+| `appx.appCommand` | 메뉴 이름으로 검색하고 별칭으로 실행 (현재 22개) |
+| `appx.comp` | 마지막으로 사용한 컴포지션 찾기, 타임라인의 레이어명과 소스명 전환, Mode 열 표시 및 숨기기 |
 
-키프레임 하나를 수정했다면 해당 프레임이 제대로 렌더링되는지, 앞뒤에 찍어놓은 키는 그대로인지, 실행 취소를 하거나 프로젝트를 저장하고 다시 열었을 때도 문제가 없는지까지 확인한 뒤에 추가할 생각입니다.
+## 향후 계획
 
-메뉴 명령도 실제로 실행해본 것부터 늘려가고, After Effects SDK에서 제공하는 기능 중 JSX에서도 쓸 일이 많은 것들을 `appx`에 옮겨오려고 합니다.
+개인적으로는 `CUSTOM_VALUE`로 되어 있는 프로퍼티들을 좀 더 다뤄보고 싶습니다. 다만 이펙트마다 값을 저장하는 방식이 달라서, 키 하나를 수정했을 때 앞뒤에 찍어둔 키까지 바뀌지는 않는지, 프로젝트를 저장하고 다시 열어도 제대로 렌더링되는지 일일이 확인해봐야 합니다.
 
-다른 분들도 각자 만드시는 툴에 가져다 쓰실 수 있도록 제가 작성한 코드는 MIT 라이선스로 공개하고, API 문서와 사용 예제도 함께 올릴 예정입니다.
+때문에 일단은 제가 툴을 만들면서 필요한 이펙트부터 하나씩 추가하려고 합니다. 메뉴 명령이나 After Effects SDK에서만 제공하는 기능들도 그때그때 필요한 게 생기면 `appx`에 옮겨둘 생각입니다.
+
+다른 분들도 각자 만드시는 툴에 가져다 쓰실 수 있도록 제가 작성한 코드는 MIT 라이선스로 공개하고, API 문서와 예제도 같이 올려두겠습니다.
