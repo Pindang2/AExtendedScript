@@ -1,0 +1,14 @@
+// Windows PiPL equivalent of AExtendedScript_PiPL.r. All numeric fields
+// are little-endian. FourCCs are reversed as in the SDK PiPLtool output.
+// A checked-in resource avoids requiring the legacy PiPLtool executable.
+16000 PiPL DISCARDABLE
+BEGIN
+    0x0001,
+    0L, 5L,
+
+    "MIB8", "dnik", 0L, 4L, "xgEA",
+    "MIB8", "eman", 0L, 16L, "\017AExtendedScript",
+    "MIB8", "gtac", 0L, 16L, "\016General Plugin\0",
+    "MIB8", "srev", 0L, 4L, 65536L,
+    "MIB8", "4668", 0L, 16L, "EntryPointFunc\0\0"
+END

@@ -1,0 +1,205 @@
+/* Packaged by tools/package_release.py. Run the generated JSX via File > Scripts > Run Script File. */
+(function () {
+    // @GUIDE_EXAMPLES@
+
+    var results = [];
+    var passed = 0;
+    var comp;
+    var png;
+
+    function check(condition, message) {
+        if (!condition) { throw new Error(message); }
+    }
+
+    function describeError(error) {
+        var message = error.message || String(error);
+        return error.code ? error.code + ": " + message : message;
+    }
+
+    function run(name, verify) {
+        try {
+            var detail = verify();
+            results.push("PASS " + name + " - " + detail);
+            passed++;
+            return true;
+        } catch (error) {
+            results.push("FAIL " + name + " - " + describeError(error));
+            return false;
+        }
+    }
+
+    function addSwatch(name, width, height, color) {
+        var layer = comp.layers.addShape();
+        layer.name = name;
+        var vectors = layer.property("ADBE Root Vectors Group");
+        vectors.addProperty("ADBE Vector Shape - Rect");
+        vectors.addProperty("ADBE Vector Graphic - Fill");
+        vectors = layer.property("ADBE Root Vectors Group");
+        vectors.property(1).property("ADBE Vector Rect Size").setValue([width, height]);
+        vectors.property(2).property("ADBE Vector Fill Color").setValue(color);
+        return layer;
+    }
+
+    function addGradient(kind, offset) {
+        var layer = comp.layers.addShape();
+        layer.name = "Shape Gradient " + kind;
+        layer.property("ADBE Transform Group").property("ADBE Position").setValue([offset, 24]);
+        var root = layer.property("ADBE Root Vectors Group");
+        root.addProperty("ADBE Vector Group");
+        var contents = root.property(1).property("ADBE Vectors Group");
+        contents.addProperty("ADBE Vector Shape - Rect");
+        contents.addProperty("ADBE Vector Graphic - G-" + kind);
+        contents.property(1).property("ADBE Vector Rect Size").setValue([24, 24]);
+        var paint = contents.property(2);
+        paint.property("ADBE Vector Grad Start Pt").setValue([-12, 0]);
+        paint.property("ADBE Vector Grad End Pt").setValue([12, 0]);
+        return paint.property("ADBE Vector Grad Colors");
+    }
+
+    function report() {
+        results.unshift(passed + "/6 examples passed (AE " + app.version + ", " + app.isoLanguage + ").", "");
+        if (comp) { results.push("", "Test composition: " + comp.name); }
+        if (png && png.exists) { results.push("PNG: " + png.fsName); }
+        var message = results.join("\n");
+        $.writeln(message);
+        alert(message, "AExtendedScript Example Verification");
+    }
+
+    var aex;
+    if (!run("requireAex", function () {
+        aex = requireAex();
+        check(aex === $.global.appx, "Expected the registered global appx object.");
+        return "appx " + aex.version + " in " + $.engineName;
+    })) {
+        results.push("SKIP scene examples because appx is unavailable.");
+        report();
+        return;
+    }
+
+    var swatch;
+    var runId = new Date().getTime();
+    try {
+        var project = app.project;
+        check(project, "Open an After Effects project.");
+        comp = project.items.addComp("AEX Example Verification " + runId, 96, 48, 1, 3, 24);
+        comp.resolutionFactor = [2, 2];
+        var backdrop = addSwatch("Blue background from 1 second", comp.width, comp.height, [0, 0, 1, 1]);
+        backdrop.inPoint = 1;
+        swatch = addSwatch("Red swatch with Levels and Hue-Saturation", 32, 24, [0.8, 0.25, 0.15, 1]);
+    } catch (error) {
+        results.push("SETUP FAILED - " + describeError(error));
+        results.push("SKIP scene examples because the fixture could not be prepared.");
+        report();
+        return;
+    }
+
+    run("capturePng", function () {
+        var prefix = Folder.temp.fsName + "/AExtendedScript-examples-" + runId;
+        var file = new File(prefix + ".png");
+        var suffix = 1;
+        while (file.exists) {
+            file = new File(prefix + "-" + suffix + ".png");
+            suffix++;
+        }
+
+        comp.time = 0.25;
+        var saved = capturePng(comp, 1.25, file.fsName);
+        png = new File(saved);
+        check(png.fsName === file.fsName && png.exists, "Capture did not save the expected file.");
+        check(comp.time === 0.25, "Capture did not restore the original CTI.");
+        png.encoding = "BINARY";
+        check(png.open("r"), "Cannot read the saved PNG.");
+        var header;
+        try {
+            header = png.read(24);
+        } finally {
+            png.close();
+        }
+        var signature = "\x89PNG\r\n\x1a\n";
+        var dimensions = String.fromCharCode(0, 0, 0, comp.width, 0, 0, 0, comp.height);
+        check(header.substr(0, 8) === signature && header.substr(12, 4) === "IHDR" &&
+            header.substr(16, 8) === dimensions, "Expected a full-resolution 96 x 48 PNG.");
+        return "96 x 48 PNG at 1.25s, CTI restored to 0.25s";
+    });
+
+    run("editLevelsGammaAtKey", function () {
+        var effects = swatch.property("ADBE Effect Parade");
+        var matchName = "ADBE Easy Levels2";
+        effects.addProperty(matchName).name = "Levels (untouched)";
+        effects.addProperty(matchName).name = "Levels (edited)";
+        var original = effects.property(1).property("ADBE Easy Levels2-0002");
+        var target = effects.property(2).property("ADBE Easy Levels2-0002");
+        var levels = aex.effectManager.levels;
+        levels.addKey(target, 0, "rgb", {gamma: 1});
+        levels.addKey(target, 1, "rgb", {gamma: 1.25});
+        var edited = editLevelsGammaAtKey(swatch, 2, 2, 1.75);
+        var stored = levels.getKey(target, 2);
+        check(edited.keyIndex === 2 && stored.keyCount === 2 && stored.time === 1 &&
+            stored.channels.rgb.gamma === 1.75, "Levels key readback differs.");
+        check(levels.getKey(target, 1).channels.rgb.gamma === 1 &&
+            levels.get(original).channels.rgb.gamma === 1, "An untouched Levels value changed.");
+        return "second Levels, 1s key: RGB Gamma 1.25 -> 1.75";
+    });
+
+    run("addVerifiedRedsKey", function () {
+        var effect = swatch.property("ADBE Effect Parade").addProperty("ADBE HUE SATURATION");
+        var target = effect.property("ADBE HUE SATURATION-0003");
+        var hue = aex.effectManager.hueSaturation;
+        hue.addKey(target, 0, "master", {lightness: -10});
+        var added = addVerifiedRedsKey(target, 1.25, -42);
+        check(added.keyIndex === 2 && added.keyCount === 2 && added.time === 1.25 &&
+            added.ranges.reds.saturation === -42, "Reds key readback differs.");
+        check(added.master.lightness === -10 && hue.getKey(target, 1).ranges.reds.saturation === 0,
+            "An untouched Master or Reds value changed.");
+        return "second key at 1.25s: Reds saturation -42";
+    });
+
+    run("insertSliderKey", function () {
+        var effect = swatch.property("ADBE Effect Parade").addProperty("ADBE Slider Control");
+        var slider = effect.property(1);
+        var key = insertSliderKey(slider, 0.5, 24.5);
+        check(slider.numKeys === 1 && key.time === 0.5 && key.value === 24.5, "Slider key readback differs.");
+        try {
+            insertSliderKey(slider, 0.5, 1);
+            throw new Error("Expected duplicate key rejection.");
+        } catch (error) {
+            check(error.code === "KEY_ALREADY_EXISTS", describeError(error));
+        }
+        check(aex.propertyManager.getValueAtKey(slider, 1) === 24.5, "Rejected insertion changed the key.");
+        return "PF float Slider record created a 24.5 key at 0.5s";
+    });
+
+    run("writeShapeGradient", function () {
+        var fill = addGradient("Fill", 24);
+        var stroke = addGradient("Stroke", 72);
+        comp.openInViewer().setActive();
+        var stops = {
+            colorStops: [
+                {position: 0, midpoint: 0.5, color: [0.02, 0.4, 0.9]},
+                {position: 1, midpoint: 0.5, color: [0.8, 0.25, 0.12]}
+            ],
+            alphaStops: [
+                {position: 0, midpoint: 0.5, opacity: 1},
+                {position: 1, midpoint: 0.5, opacity: 0.6}
+            ]
+        };
+        var oldTime = comp.time;
+        var initial = writeShapeGradient(fill, stops, "static");
+        check(initial.valueVerification === "snapshotRequired" && initial.keyCount === 0, "Fill static result differs.");
+        var edited;
+        app.beginUndoGroup("Example Gradient Batch");
+        try {
+            writeShapeGradient(stroke, stops, "insert", 0, false);
+            writeShapeGradient(stroke, stops, "insert", 1, false);
+            stops.colorStops[1].color = [0.1, 0.8, 0.25];
+            edited = writeShapeGradient(stroke, stops, "update", 1, false);
+        } finally { app.endUndoGroup(); }
+        var after = aex.propertyManager.probeGradient(stroke);
+        check(edited.backend === "ffx" && edited.keyIndex === 2 && edited.time === 1 && after.keyCount === 2 &&
+            stroke.keyTime(1) === 0 && stroke.keyTime(2) === 1 && fill.numKeys === 0 && comp.time === oldTime,
+            "Gradient key structure or CTI differs.");
+        return "static Fill and two Stroke keys, with a 1s edit in the caller's Undo group";
+    });
+
+    report();
+}());

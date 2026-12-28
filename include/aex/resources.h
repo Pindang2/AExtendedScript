@@ -1,0 +1,4 @@
+#pragma once
+
+#define AEX_WRAPPER_RESOURCE_ID 16001
+#define AEX_APP_COMMAND_RESOURCE_ID 16002

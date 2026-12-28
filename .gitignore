@@ -1,0 +1,10 @@
+/out/
+/dist/
+/.vs/
+*.user
+*.suo
+__pycache__/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
