@@ -12,10 +12,16 @@
         alert("SKIPPED: appx is not registered. Run the AEGP startup smoke first.", title);
         return;
     }
+    var outputPath = prompt("Optional: enter an existing disposable output folder to save PNGs for pixel verification.", "");
+    var output = outputPath ? new Folder(outputPath) : null;
+    if (output && !output.exists) {
+        alert("SKIPPED: the output folder does not exist.", title);
+        return;
+    }
 
     // Read the PNG signature and IHDR without opening files or changing script permissions.
     function checkCapture(base64, width, height) {
-        if (typeof base64 !== "string" || base64.length <= 44 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+        if (typeof base64 !== "string" || base64.length <= 44 || !/^[A-Za-z0-9+\/]+={0,2}$/.test(base64)) {
             throw new Error("Expected plain PNG Base64.");
         }
         var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -51,7 +57,10 @@
         comp.resolutionFactor = [4, 4];
         comp.layers.addSolid([1, 0, 0], "Half-size marker", 64, 32, 1, 1);
         var viewer = comp.openInViewer();
-        if (!viewer || !viewer.setActive()) { throw new Error("Cannot activate the disposable composition."); }
+        if (!viewer) { throw new Error("AE could not open the disposable composition viewer."); }
+        // The script progress dialog can take focus even when the comp is
+        // already the active item. The native capture itself checks that item.
+        viewer.setActive();
         var depths = [8, 16, 32];
         for (var i = 0; i < depths.length; i++) {
             var depth = depths[i];
@@ -60,6 +69,14 @@
                 if (project.bitsPerChannel !== depth) { throw new Error("AE did not accept the requested depth."); }
                 checkCapture(api.getCurrentCompView(false), 32, 16);
                 checkCapture(api.getCurrentCompView(true), 128, 64);
+                if (output) {
+                    var target = new File(output.fsName + "/capture-" + depth + "bpc.png");
+                    if (target.exists) { throw new Error("Refusing to overwrite an existing capture."); }
+                    var saved = api.storeCurrentCompView(target.fsName, true);
+                    if (!saved.success || saved.err || !target.exists) {
+                        throw new Error("Native PNG save failed: " + saved.err);
+                    }
+                }
                 results.push(depth + "bpc: Quarter 32x16, Full 128x64, RGBA8");
             } catch (e) {
                 failures.push(depth + "bpc: " + e.toString());

@@ -15,11 +15,14 @@ function pngHeader(width, height) {
     return header.toString("base64");
 }
 
-function exercise({ saved = false, wrongSize = false, cannotActivate = false } = {}) {
+function exercise({ saved = false, wrongSize = false, cannotActivate = false,
+    output = "", existing = [], failSave = false } = {}) {
     const messages = [];
     const frames = [];
     const removed = [];
     const items = [];
+    const writes = [];
+    const files = new Set(existing);
     let undo = 0;
     const project = {
         file: saved ? {} : null, dirty: false, bitsPerChannel: 16, renderQueue: { numItems: 0 },
@@ -32,7 +35,7 @@ function exercise({ saved = false, wrongSize = false, cannotActivate = false } =
                 return item;
             };
             const comp = addItem("comp");
-            comp.openInViewer = () => ({ setActive: () => !cannotActivate });
+            comp.openInViewer = () => cannotActivate ? null : { setActive: () => false };
             comp.layers = { addSolid: () => addItem("solid") };
             return comp;
         }},
@@ -44,13 +47,24 @@ function exercise({ saved = false, wrongSize = false, cannotActivate = false } =
             frames.push([project.bitsPerChannel, full]);
             return full ? pngHeader(128, 64) : pngHeader(wrongSize ? 128 : 32, 16);
         },
+        storeCurrentCompView(path, full) {
+            writes.push([path, full]);
+            if (failSave) return { success: false, err: "test write failure" };
+            files.add(path);
+            return { success: true, err: "" };
+        },
     };
-    vm.runInNewContext(smoke, { app, $: { global: { appx } }, alert: message => messages.push(message) });
+    vm.runInNewContext(smoke, {
+        app, $: { global: { appx } }, prompt: () => output,
+        Folder: function (path) { this.fsName = path; this.exists = path === "/scratch"; },
+        File: function (path) { this.fsName = path; Object.defineProperty(this, "exists", { get: () => files.has(path) }); },
+        alert: message => messages.push(message),
+    });
     assert.equal(project.bitsPerChannel, 16);
     assert.equal(project.numItems, 0);
     assert.equal(undo, 0);
     assert.equal(messages.length, 1);
-    return { message: messages[0], frames, removed };
+    return { message: messages[0], frames, removed, writes };
 }
 
 const ok = exercise();
@@ -65,4 +79,13 @@ const skip = exercise({ saved: true });
 assert.match(skip.message, /^SKIPPED/);
 assert.deepEqual(skip.removed, []);
 assert.deepEqual(skip.frames, []);
+const paths = [8, 16, 32].map(depth => [`/scratch/capture-${depth}bpc.png`, true]);
+const stored = exercise({ output: "/scratch" });
+assert.deepEqual(stored.writes, paths);
+assert.match(stored.message, /^PASS/);
+const noOverwrite = exercise({ output: "/scratch", existing: [paths[0][0]] });
+assert.deepEqual(noOverwrite.writes, paths.slice(1));
+assert.match(noOverwrite.message, /8bpc: Error: Refusing to overwrite/);
+assert.match(exercise({ output: "/scratch", failSave: true }).message, /Native PNG save failed/);
+assert.match(exercise({ output: "/missing" }).message, /^SKIPPED/);
 console.log("macOS capture smoke assertions passed (mock AE)");
