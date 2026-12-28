@@ -53,3 +53,8 @@ alert(result.success ? result.path : result.err);
 때문에 일단은 제가 툴을 만들면서 필요한 이펙트부터 하나씩 추가하려고 합니다. 메뉴 명령이나 After Effects SDK에서만 제공하는 기능들도 그때그때 필요한 게 생기면 `appx`에 옮겨둘 생각입니다.
 
 다른 분들도 각자 만드시는 툴에 가져다 쓰실 수 있도록 제가 작성한 코드는 MIT 라이선스로 공개하고, API 문서와 예제도 같이 올려두겠습니다.
+
+## 개발 문서
+
+- [Windows 소스 빌드](docs/release/ko/SOURCE.md) · [API 문서와 예제](docs/release/README.md)
+- [Mac에서 작업 이어가기](docs/macos-handoff.md) · [macOS 포팅 계획](docs/macos-porting-plan.md)

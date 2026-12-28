@@ -1,0 +1,5 @@
+#include "../include/aex/resources.h"
+
+// Found through the ResourceCompile include path. Stored as UTF-8 bytes.
+AEX_WRAPPER_RESOURCE_ID RCDATA "AExtendedScript.jsx"
+AEX_APP_COMMAND_RESOURCE_ID RCDATA "AppCommand.jsx"
