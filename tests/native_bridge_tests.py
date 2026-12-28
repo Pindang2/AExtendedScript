@@ -1,58 +1,102 @@
-"""Exercise the actual x64 DLL ABI outside AE; no SDK calls are possible here."""
+"""Exercise the packaged native bridge ABI outside AE; no SDK calls are possible here."""
 import ctypes as c
 import json
+import re
 import struct
 from pathlib import Path
+import subprocess
 import sys
 
 
 class Value(c.Union):
-    _fields_ = [('intval', c.c_int32), ('fltval', c.c_double), ('string', c.c_void_p)]
+    _fields_ = [('intval', c.c_long), ('fltval', c.c_double), ('string', c.c_void_p)]
 
 
 class Tagged(c.Structure):
-    _pack_ = 8
-    _fields_ = [('data', Value), ('type', c.c_int32), ('filler', c.c_int32)]
+    if sys.platform == "win32":
+        _pack_ = 8
+    _fields_ = [('data', Value), ('type', c.c_long), ('filler', c.c_long)]
 
 
-assert c.sizeof(Tagged) == 16 and Tagged.type.offset == 8
-dll = c.CDLL(str(Path(sys.argv[1]).resolve()))
-kernel = c.WinDLL('kernel32', use_last_error=True)
-kernel.FindResourceW.argtypes = [c.c_void_p, c.c_void_p, c.c_wchar_p]
-kernel.FindResourceW.restype = c.c_void_p
-kernel.LoadResource.argtypes = [c.c_void_p, c.c_void_p]
-kernel.LoadResource.restype = c.c_void_p
-kernel.SizeofResource.argtypes = [c.c_void_p, c.c_void_p]
-kernel.SizeofResource.restype = c.c_uint32
-kernel.LockResource.argtypes = [c.c_void_p]
-kernel.LockResource.restype = c.c_void_p
-resource = kernel.FindResourceW(dll._handle, c.c_void_p(16000), 'PiPL')
-assert resource, 'AE discovery PiPL resource is missing'
-resource_data = c.string_at(kernel.LockResource(kernel.LoadResource(dll._handle, resource)),
-                          kernel.SizeofResource(dll._handle, resource))
-assert struct.unpack_from('<HII', resource_data) == (1, 0, 5)
-offset = 10
-properties = {}
-for _ in range(5):
-    vendor, key, index, size = struct.unpack_from('<4s4sII', resource_data, offset)
-    assert vendor == b'MIB8' and index == 0
-    offset += 16
-    properties[key] = resource_data[offset:offset + size]
-    offset += size
-assert offset == len(resource_data)
-assert properties[b'dnik'] == b'xgEA'
-assert properties[b'eman'] == b'\x0fAExtendedScript'
-assert properties[b'gtac'] == b'\x0eGeneral Plugin\0'
-assert properties[b'4668'].rstrip(b'\0') == b'EntryPointFunc'
-assert struct.unpack('<I', properties[b'srev'])[0] == 65536
-kernel.FindResourceW.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
-for identifier, filename in ((16001, 'AExtendedScript.jsx'), (16002, 'AppCommand.jsx')):
-    wrapper_resource = kernel.FindResourceW(dll._handle, c.c_void_p(identifier), c.c_void_p(10))
-    assert wrapper_resource, f'Embedded JSX RCDATA is missing: {filename}'
-    wrapper_bytes = c.string_at(kernel.LockResource(kernel.LoadResource(dll._handle, wrapper_resource)),
-                               kernel.SizeofResource(dll._handle, wrapper_resource))
-    assert wrapper_bytes == (Path(__file__).resolve().parents[1] / 'scripts' / filename).read_bytes()
-dll.ESInitialize.argtypes = [c.c_void_p, c.c_int32]
+def pipl_properties(data, offset, endian, magic):
+    properties = {}
+    for _ in range(5):
+        vendor, key, index, size = struct.unpack_from(endian + '4s4sII', data, offset)
+        assert vendor == magic and index == 0 and key not in properties
+        offset += 16
+        properties[key] = data[offset:offset + size]
+        offset += (size + 3) & ~3 if endian == ">" else size
+    assert offset == len(data)
+    return properties
+
+
+def open_windows_dll(path):
+    assert c.sizeof(Tagged) == 16 and Tagged.type.offset == 8 and Tagged.filler.offset == 12
+    dll = c.CDLL(str(path))
+    kernel = c.WinDLL('kernel32', use_last_error=True)
+    kernel.FindResourceW.argtypes = [c.c_void_p, c.c_void_p, c.c_wchar_p]
+    kernel.FindResourceW.restype = c.c_void_p
+    kernel.LoadResource.argtypes = [c.c_void_p, c.c_void_p]
+    kernel.LoadResource.restype = c.c_void_p
+    kernel.SizeofResource.argtypes = [c.c_void_p, c.c_void_p]
+    kernel.SizeofResource.restype = c.c_uint32
+    kernel.LockResource.argtypes = [c.c_void_p]
+    kernel.LockResource.restype = c.c_void_p
+
+    def read_resource(resource):
+        assert resource, 'Packaged resource is missing'
+        return c.string_at(kernel.LockResource(kernel.LoadResource(dll._handle, resource)),
+                           kernel.SizeofResource(dll._handle, resource))
+
+    data = read_resource(kernel.FindResourceW(dll._handle, c.c_void_p(16000), 'PiPL'))
+    assert struct.unpack_from('<HII', data) == (1, 0, 5)
+    props = pipl_properties(data, 10, '<', b'MIB8')
+    assert props[b'dnik'] == b'xgEA'
+    assert props[b'eman'] == b'\x0fAExtendedScript'
+    assert props[b'gtac'] == b'\x0eGeneral Plugin\0'
+    assert props[b'4668'].rstrip(b'\0') == b'EntryPointFunc'
+    assert struct.unpack('<I', props[b'srev'])[0] == 65536
+    kernel.FindResourceW.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
+    for identifier, filename in ((16001, 'AExtendedScript.jsx'), (16002, 'AppCommand.jsx')):
+        resource = kernel.FindResourceW(dll._handle, c.c_void_p(identifier), c.c_void_p(10))
+        assert read_resource(resource) == (sources / filename).read_bytes()
+    return dll
+
+
+def open_mac_bundle(path):
+    assert c.sizeof(Tagged) == 24 and Tagged.type.offset == 8 and Tagged.filler.offset == 16
+    contents = path / 'Contents'
+    resources = contents / 'Resources'
+    binary = contents / 'MacOS/AExtendedScript'
+    subprocess.run(['codesign', '--verify', '--strict', str(path)], check=True)
+    assert subprocess.check_output(['lipo', '-archs', str(binary)], text=True).strip() == 'arm64'
+    text = subprocess.check_output(['xcrun', 'DeRez', '-useDF', '-only', 'PiPL',
+                                    str(resources / 'AExtendedScript.rsrc')], text=True)
+    assert "data 'PiPL' (16000)" in text
+    data = bytes.fromhex(' '.join(re.findall(r'\$"([0-9A-Fa-f ]+)"', text)))
+    assert struct.unpack_from('>II', data) == (0, 5)
+    props = pipl_properties(data, 8, '>', b'8BIM')
+    assert props[b'kind'] == b'AEgx'
+    assert props[b'name'] == b'\x0fAExtendedScript'
+    assert props[b'catg'] == b'\x0eGeneral Plugin'
+    assert props[b'ma64'] == b'\x0eEntryPointFunc'
+    assert struct.unpack('>I', props[b'vers'])[0] == 65536
+    for filename in ('AExtendedScript.jsx', 'AppCommand.jsx'):
+        assert (resources / filename).read_bytes() == (sources / filename).read_bytes()
+    return c.CDLL(str(binary))
+
+
+sources = Path(__file__).resolve().parents[1] / 'scripts'
+target = Path(sys.argv[1]).resolve()
+if sys.platform == 'darwin':
+    dll = open_mac_bundle(target)
+elif sys.platform == 'win32':
+    dll = open_windows_dll(target)
+else:
+    raise SystemExit('Native bridge tests require Windows x64 or macOS arm64')
+assert dll.EntryPointFunc
+dll.ESGetVersion.restype = c.c_long
+dll.ESInitialize.argtypes = [c.c_void_p, c.c_long]
 dll.ESInitialize.restype = c.c_char_p
 dll.ESFreeMem.argtypes = [c.c_void_p]
 dll.ESFreeMem.restype = None
@@ -65,8 +109,8 @@ for name in ('getCurrentCompView', 'storeCurrentCompView', 'getLastError', 'isRe
              'getMostRecentlyUsedCompId', 'compTimelineDisplay', 'inspectCustomValue', 'accessCurves',
              'accessLevels', 'accessHueSaturation', 'inspectEffectParameter', 'probeGradient'):
     function = getattr(dll, name)
-    function.argtypes = [c.POINTER(Tagged), c.c_int32, c.POINTER(Tagged)]
-    function.restype = c.c_int32
+    function.argtypes = [c.POINTER(Tagged), c.c_long, c.POINTER(Tagged)]
+    function.restype = c.c_long
 
 
 def call(name, *args):
