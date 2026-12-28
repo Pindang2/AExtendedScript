@@ -5,8 +5,18 @@
 #include <charconv>
 #include <cstring>
 #include <stdexcept>
+#ifdef __APPLE__
+#include <algorithm>
+#include <locale>
+#include <sstream>
+#include <type_traits>
+#endif
 
+#ifdef _WIN32
 #define AEX_EXPORT extern "C" __declspec(dllexport)
+#else
+#define AEX_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
 
 namespace {
 using aex::es::TaggedData;
@@ -67,8 +77,23 @@ bool read_changes(const char* text, std::array<std::optional<Number>, N>& change
         const char* stop = next ? next : end;
         if (text != stop) {
             Number value{};
-            const auto parsed = std::from_chars(text, stop, value);
-            if (parsed.ec != std::errc{} || parsed.ptr != stop) return false;
+#ifdef __APPLE__
+            if constexpr (std::is_floating_point_v<Number>) {
+                // Floating-point from_chars requires macOS 26. The classic
+                // locale preserves the locale-independent wire decimal point.
+                if (*text == '+' || !std::all_of(text, stop, [](char c) {
+                    return (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E';
+                })) return false;
+                std::istringstream input(std::string(text, stop));
+                input.imbue(std::locale::classic());
+                input >> std::noskipws >> value;
+                if (!input || input.peek() != std::char_traits<char>::eof()) return false;
+            } else
+#endif
+            {
+                const auto parsed = std::from_chars(text, stop, value);
+                if (parsed.ec != std::errc{} || parsed.ptr != stop) return false;
+            }
             changes[i] = value;
             any = true;
         }

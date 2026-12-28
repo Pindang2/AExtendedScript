@@ -2,9 +2,15 @@
 #include "aex/core.hpp"
 #include "aex/resources.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#include <fstream>
+#include <iterator>
+#endif
 
 #include <stdexcept>
 
@@ -25,6 +31,7 @@ std::string script_string(const std::string& value) {
     return quoted;
 }
 
+#ifdef _WIN32
 std::string read_script(HMODULE module, int id) {
     const auto resource = FindResourceW(module, MAKEINTRESOURCEW(id), RT_RCDATA);
     if (!resource) throw std::runtime_error("Embedded JSX resource is missing: " + std::to_string(id));
@@ -34,6 +41,16 @@ std::string read_script(HMODULE module, int id) {
     if (!source || !size) throw std::runtime_error("Cannot read embedded JSX resource: " + std::to_string(id));
     return std::string(source, size);
 }
+#else
+std::string read_script(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw std::runtime_error("Missing packaged JSX: " + path.filename().string());
+    std::string source((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    if (source.empty() || input.bad() || source.find('\0') != std::string::npos)
+        throw std::runtime_error("Invalid packaged JSX: " + path.filename().string());
+    return source;
+}
+#endif
 } // namespace
 
 std::string make_startup_script(const std::string& wrapper_source, const std::string& binary_path) {
@@ -69,6 +86,7 @@ std::string make_startup_script(const std::string& wrapper_source, const std::st
 }
 
 std::string load_embedded_startup_script() {
+#ifdef _WIN32
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            reinterpret_cast<LPCWSTR>(&module_anchor), &module))
@@ -80,5 +98,20 @@ std::string load_embedded_startup_script() {
     if (!count || count >= path.size()) throw std::runtime_error("Cannot resolve the loaded plugin path");
     path.resize(count);
     return make_startup_script(source, std::filesystem::path(path).u8string());
+#else
+    Dl_info image{};
+    if (!dladdr(&module_anchor, &image) || !image.dli_fname)
+        throw std::runtime_error("Cannot locate the loaded AExtendedScript module");
+    const auto executable = std::filesystem::canonical(std::filesystem::u8path(image.dli_fname));
+    const auto contents = executable.parent_path().parent_path();
+    const auto bundle = contents.parent_path();
+    if (executable.parent_path().filename() != "MacOS" || contents.filename() != "Contents" ||
+        bundle.extension() != ".plugin")
+        throw std::runtime_error("AExtendedScript was not loaded from a macOS plug-in bundle");
+    const auto resources = contents / "Resources";
+    const auto commands = read_script(resources / "AppCommand.jsx");
+    const auto wrapper = read_script(resources / "AExtendedScript.jsx");
+    return make_startup_script(commands + "\n" + wrapper, bundle.u8string());
+#endif
 }
 } // namespace aex

@@ -58,3 +58,4 @@ alert(result.success ? result.path : result.err);
 
 - [Windows 소스 빌드](docs/release/ko/SOURCE.md) · [API 문서와 예제](docs/release/README.md)
 - [Mac에서 작업 이어가기](docs/macos-handoff.md) · [macOS 포팅 계획](docs/macos-porting-plan.md)
+- [macOS arm64 개발 빌드와 검증 현황](docs/macos-validation.md) — ExternalObject 호출 확인, AEGP 자동 로드 미검증

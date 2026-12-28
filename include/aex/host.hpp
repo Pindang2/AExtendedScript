@@ -5,6 +5,7 @@
 #include "aex/hue_saturation.hpp"
 #include "aex/levels.hpp"
 #include <optional>
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -14,9 +15,12 @@
 #include <windows.h>
 #pragma warning(push)
 #pragma warning(disable: 4103) // SDK headers intentionally change packing.
+#endif
 #include <AEConfig.h>
 #include <AE_GeneralPlug.h>
+#ifdef _WIN32
 #pragma warning(pop)
+#endif
 
 namespace aex {
 struct StartupStatus {

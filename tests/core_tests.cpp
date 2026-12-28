@@ -2,10 +2,13 @@
 #include "aex/curves.hpp"
 #include "aex/hue_saturation.hpp"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#endif
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -178,10 +181,24 @@ int main() {
 
         const auto protected_file = root / "protected.png";
         write_file_atomically(protected_file, {'o', 'l', 'd'});
+#ifdef _WIN32
         expect(SetFileAttributesW(protected_file.c_str(), FILE_ATTRIBUTE_READONLY) != 0, "Mark test destination read-only");
+#else
+        std::error_code permissions_error;
+        const auto write_bits = std::filesystem::perms::owner_write | std::filesystem::perms::group_write |
+                                std::filesystem::perms::others_write;
+        std::filesystem::permissions(protected_file, write_bits, std::filesystem::perm_options::remove,
+                                     permissions_error);
+        expect(!permissions_error, "Mark test destination read-only");
+#endif
         bool refused = false;
         try { write_file_atomically(protected_file, png); } catch (...) { refused = true; }
+#ifdef _WIN32
         SetFileAttributesW(protected_file.c_str(), FILE_ATTRIBUTE_NORMAL);
+#else
+        std::filesystem::permissions(protected_file, std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::add);
+#endif
         expect(refused && std::filesystem::file_size(protected_file) == 3, "Failed replacement must preserve original file");
         for (int i = 0; i < 100; ++i) {
             expect(get_current_comp_view(provider, false).find("iVBORw0KGgo") == 0, "Repeated core encoding");

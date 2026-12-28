@@ -2,7 +2,12 @@
 #include "aex/bootstrap.hpp"
 
 #include <AE_EffectCBSuites.h>
+#ifdef _WIN32
 #include <winver.h>
+#else
+#include <pthread.h>
+#include <cstdio>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -11,12 +16,24 @@
 #include <stdexcept>
 #include <utility>
 
+#ifdef _WIN32
 #pragma comment(lib, "Version.lib")
+#endif
 
 namespace aex {
 namespace {
 std::atomic<SPBasicSuite*> host_basic{nullptr};
-std::atomic<DWORD> host_thread{0};
+#ifdef _WIN32
+using HostThreadID = DWORD;
+HostThreadID current_thread_id() noexcept { return GetCurrentThreadId(); }
+#else
+using HostThreadID = std::uint64_t;
+HostThreadID current_thread_id() noexcept {
+    HostThreadID id = 0;
+    return pthread_threadid_np(nullptr, &id) == 0 ? id : 0;
+}
+#endif
+std::atomic<HostThreadID> host_thread{0};
 AEGP_PluginID host_plugin = 0;
 bool capturing = false; // Only accessed on the registered AE thread.
 std::string startup_source;
@@ -150,9 +167,13 @@ void record_startup_failure(const char* message) noexcept {
     } catch (...) {
         startup_failures = max_startup_failures;
     }
+#ifdef _WIN32
     OutputDebugStringA("AExtendedScript bootstrap: ");
     OutputDebugStringA(message);
     OutputDebugStringA("\n");
+#else
+    std::fprintf(stderr, "AExtendedScript bootstrap: %s\n", message);
+#endif
 }
 
 A_Err startup_idle_hook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long*) noexcept {
@@ -202,7 +223,11 @@ double seconds(const A_Time& time) {
 SPBasicSuite* require_host(const char* action) {
     auto* basic = host_basic.load();
     if (!basic)
+#ifdef _WIN32
         throw std::runtime_error("AEGP is not initialized. Load the installed AExtendedScript.aex and restart After Effects");
+#else
+        throw std::runtime_error("AEGP is not initialized. Load the installed AExtendedScript.plugin and restart After Effects");
+#endif
     if (!host_ready()) throw std::runtime_error(std::string(action) + " must run on the After Effects main thread");
     return basic;
 }
@@ -391,6 +416,7 @@ private:
 };
 
 bool verified_effect_module(const wchar_t* name) {
+#ifdef _WIN32
     const auto module = GetModuleHandleW(name);
     if (!module) return false;
     std::wstring filename(32768, L'\0');
@@ -408,6 +434,11 @@ bool verified_effect_module(const wchar_t* name) {
     const auto* version = static_cast<const VS_FIXEDFILEINFO*>(block);
     return version && version->dwSignature == VS_FFI_SIGNATURE &&
         version->dwFileVersionMS == MAKELONG(5, 26) && version->dwFileVersionLS == MAKELONG(89, 0);
+#else
+    // macOS effect module identity and on-disk value layouts are unverified.
+    (void)name;
+    return false;
+#endif
 }
 
 A_long key_at_time(const CustomStream& target, const A_Time& time, A_long count) {
@@ -556,6 +587,8 @@ std::string access_custom_value(const CustomStream& target, const wchar_t* modul
 void initialize_host(SPBasicSuite* basic, AEGP_PluginID plugin_id, std::string startup_script) {
     if (!basic) throw std::runtime_error("Missing AE host suites");
     if (startup_script.empty()) throw std::runtime_error("Missing embedded startup script");
+    const auto thread_id = current_thread_id();
+    if (!thread_id) throw std::runtime_error("Cannot identify the AE registration thread");
     Suite<AEGP_RegisterSuite5> registration(basic, kAEGPRegisterSuite, kAEGPRegisterSuiteVersion5);
     startup_source = std::move(startup_script);
     startup = {"waiting", 0, ""};
@@ -563,7 +596,7 @@ void initialize_host(SPBasicSuite* basic, AEGP_PluginID plugin_id, std::string s
     check(registration->AEGP_RegisterDeathHook(plugin_id, death_hook, nullptr), "Register shutdown hook");
     check(registration->AEGP_RegisterIdleHook(plugin_id, startup_idle_hook, nullptr), "Register appx initialization hook");
     host_plugin = plugin_id;
-    host_thread.store(GetCurrentThreadId());
+    host_thread.store(thread_id);
     host_basic.store(basic);
 }
 
@@ -574,7 +607,8 @@ void shutdown_host() noexcept {
 }
 
 bool host_ready() noexcept {
-    return host_basic.load() != nullptr && host_thread.load() == GetCurrentThreadId();
+    const auto thread_id = host_thread.load();
+    return thread_id != 0 && host_basic.load() != nullptr && thread_id == current_thread_id();
 }
 
 std::string StartupStatus::json() const {

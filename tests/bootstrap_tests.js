@@ -11,6 +11,7 @@ function environment(ready = true, previous) {
     let unloaded = 0;
     const dollar = {
         global,
+        os: process.platform === 'darwin' ? 'Macintosh OS' : 'Windows/64',
         evalFile: () => { throw new Error('Embedded bootstrap must not read a JSX file'); }
     };
     Object.defineProperty(dollar, 'fileName', {
@@ -20,6 +21,7 @@ function environment(ready = true, previous) {
         $: dollar,
         JSON: undefined,
         File: function (name) { this.fsName = name; this.exists = true; },
+        Folder: function (name) { this.fsName = name; this.exists = true; },
         ExternalObject: function (name) {
             calls.push(['load', name]);
             this.isReady = () => ready;
@@ -51,7 +53,9 @@ assert.equal(typeof first.global.appx.effectManager.hueSaturation.setKeyValues, 
 assert.equal(first.global.appx.appCommand.search('split layer')[0].blockedBy, 'UNSUPPORTED_BUILD');
 assert.equal(typeof first.context.aexCreateAppCommand, 'undefined');
 assert.equal(first.calls.length, 1, 'registration must not capture a frame');
-assert.match(first.calls[0][1].replace(/\\/g, '/'), /^lib:[A-Za-z]:\/.*\/single-file-한글\/renamed plugin\.aex$/);
+assert.match(first.calls[0][1].replace(/\\/g, '/'), process.platform === 'darwin'
+    ? /^lib:\/.*\/single-file-한글\/renamed plugin\.plugin$/
+    : /^lib:[A-Za-z]:\/.*\/single-file-한글\/renamed plugin\.aex$/);
 assert.equal(first.global.appx.getCurrentCompView(true), 'iVBORw0KGgoTEST');
 assert.deepEqual(first.calls.at(-1), ['get', true]);
 assert.equal(first.global.appx.storeCurrentCompView('C:/capture.png').success, true);

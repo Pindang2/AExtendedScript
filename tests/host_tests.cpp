@@ -8,6 +8,9 @@
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 namespace {
 enum class Fault { none, suite, no_item, footage, name, lock, options, time, render, world, pixels,
@@ -337,7 +340,19 @@ void configure() {
 int main(int argc, char** argv) {
     try {
         configure();
+#ifdef _WIN32
         const auto startup_script = aex::load_embedded_startup_script();
+#else
+        if (argc != 2) throw std::runtime_error("Pass the built AExtendedScript.plugin bundle");
+        const auto built_bundle = std::filesystem::canonical(std::filesystem::u8path(argv[1]));
+        const auto read_resource = [&built_bundle](const char* name) {
+            std::ifstream input(built_bundle / "Contents" / "Resources" / name, std::ios::binary);
+            if (!input) throw std::runtime_error(std::string("Missing fixture resource: ") + name);
+            return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        };
+        const auto startup_script = aex::make_startup_script(
+            read_resource("AppCommand.jsx") + "\n" + read_resource("AExtendedScript.jsx"), built_bundle.u8string());
+#endif
         expect(startup_script.find("__aexEmbeddedBinaryPath") != std::string::npos &&
                startup_script.find("var aexCreateAppCommand") != std::string::npos &&
                startup_script.find("0.9.1") != std::string::npos, "Load both actual wrapper resources");
@@ -541,16 +556,32 @@ int main(int argc, char** argv) {
             // EntryPointFunc uses the DLL resource and the DLL's own path.
             const auto isolated = std::filesystem::current_path() / "out" / std::filesystem::u8path(u8"single-file-한글");
             std::filesystem::create_directories(isolated);
+#ifdef _WIN32
             const auto binary = isolated / "renamed plugin.aex";
             std::filesystem::copy_file(std::filesystem::u8path(argv[1]), binary,
                                        std::filesystem::copy_options::overwrite_existing);
             expect(!std::filesystem::exists(isolated / "AExtendedScript.jsx"), "Isolated plugin must have no JSX sidecar");
             const auto module = LoadLibraryW(binary.c_str());
             expect(module != nullptr, "Load isolated plugin DLL");
+#else
+            const auto bundle = isolated / "renamed plugin.plugin";
+            std::filesystem::copy(std::filesystem::u8path(argv[1]), bundle,
+                std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+            expect(!std::filesystem::exists(isolated / "AExtendedScript.jsx"), "Isolated plugin must have no JSX sidecar");
+            const auto binary = bundle / "Contents" / "MacOS" / "AExtendedScript";
+            const auto module = dlopen(binary.c_str(), RTLD_NOW | RTLD_LOCAL);
+            if (!module) throw std::runtime_error(dlerror());
+#endif
             using EntryPoint = A_Err (*)(SPBasicSuite*, A_long, A_long, AEGP_PluginID, AEGP_GlobalRefcon*);
+#ifdef _WIN32
             const auto entry = reinterpret_cast<EntryPoint>(GetProcAddress(module, "EntryPointFunc"));
             dll_status = reinterpret_cast<BridgeFunction>(GetProcAddress(module, "getStartupStatus"));
             dll_free = reinterpret_cast<FreeString>(GetProcAddress(module, "ESFreeMem"));
+#else
+            const auto entry = reinterpret_cast<EntryPoint>(dlsym(module, "EntryPointFunc"));
+            dll_status = reinterpret_cast<BridgeFunction>(dlsym(module, "getStartupStatus"));
+            dll_free = reinterpret_cast<FreeString>(dlsym(module, "ESFreeMem"));
+#endif
             expect(entry && dll_status && dll_free, "Actual plugin exports");
             AEGP_GlobalRefcon refcon = nullptr;
             expect(entry(&basic, 1, 9, 42, &refcon) == A_Err_NONE, "Initialize the actual DLL entry point");
@@ -563,7 +594,13 @@ int main(int argc, char** argv) {
             expect(script_calls == before_dll_idle + 1 &&
                    dll_status_text().find("\"state\":\"ready\"") != std::string::npos,
                    "Actual DLL idle hook registers once");
-            expect(executed_script.find("renamed plugin.aex") != std::string::npos &&
+            expect(executed_script.find(
+#ifdef _WIN32
+                       "renamed plugin.aex"
+#else
+                       "renamed plugin.plugin"
+#endif
+                   ) != std::string::npos &&
                    executed_script.find(u8"single-file-한글") != std::string::npos,
                    "Embedded bootstrap must bind the renamed Unicode DLL path");
             std::ofstream(generated / "dll-bootstrap.jsx", std::ios::binary) << executed_script;
@@ -577,7 +614,11 @@ int main(int argc, char** argv) {
             dll_free = nullptr;
             idle = nullptr;
             death = nullptr;
+#ifdef _WIN32
             expect(FreeLibrary(module) != 0, "Unload test DLL after shutdown");
+#else
+            expect(dlclose(module) == 0, "Unload test bundle after shutdown");
+#endif
         }
         std::cout << "Mock AEGP: " << checks << " checks passed, including SDK failure cleanup and 100 capture cycles\n";
         return 0;

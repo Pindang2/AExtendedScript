@@ -9,16 +9,27 @@
 
     var nativeObject = null;
     var wrapperFolder = embeddedBinaryPath ? null : new File($.fileName).parent;
+    var mac = typeof $.os === "string" && /^Mac/i.test($.os);
 
     function findBinary(binaryPath) {
         var candidates = [];
+        function nativePath(path) {
+            return mac && /\.(plugin|bundle)$/i.test(path) ? new Folder(path) : new File(path);
+        }
         if (typeof binaryPath !== "undefined" && (typeof binaryPath !== "string" || !binaryPath.length)) {
             throw new Error("Binary path must be a non-empty string");
         }
         if (binaryPath) {
-            candidates.push(new File(binaryPath));
+            candidates.push(nativePath(binaryPath));
         } else if (embeddedBinaryPath) {
-            candidates.push(new File(embeddedBinaryPath));
+            candidates.push(nativePath(embeddedBinaryPath));
+        } else if (mac) {
+            candidates.push(nativePath(wrapperFolder.fsName + "/AExtendedScript.plugin"));
+            if (typeof Folder !== "undefined" && Folder.appPackage) {
+                var plugs = Folder.appPackage.fsName + "/Plug-ins";
+                candidates.push(nativePath(plugs + "/AExtendedScript/AExtendedScript.plugin"));
+                candidates.push(nativePath(plugs + "/AExtendedScript.plugin"));
+            }
         } else {
             candidates.push(new File(wrapperFolder.fsName + "/AExtendedScript.aex"));
             if (typeof Folder !== "undefined" && Folder.appPackage) {
@@ -29,7 +40,8 @@
         for (var i = 0; i < candidates.length; i++) {
             if (candidates[i].exists) { return candidates[i]; }
         }
-        throw new Error("AExtendedScript.aex not found. Install it in the After Effects Plug-ins folder or call appx.init(fullPath)");
+        throw new Error((mac ? "AExtendedScript.plugin" : "AExtendedScript.aex") +
+            " not found. Install it in the After Effects Plug-ins folder or call appx.init(fullPath)");
     }
 
     function failure(error) {
@@ -69,7 +81,9 @@
         try {
             candidate = new ExternalObject("lib:" + file.fsName);
             if (!candidate.isReady()) {
-                throw new Error("AEGP is not initialized. Use the same .aex file loaded from the After Effects Plug-ins folder, then restart After Effects");
+                throw new Error("AEGP is not initialized. Use the same " +
+                    (mac ? ".plugin bundle" : ".aex file") +
+                    " loaded from the After Effects Plug-ins folder, then restart After Effects");
             }
         } catch (error) {
             if (candidate) { try { candidate.unload(); } catch (ignored) {} }
