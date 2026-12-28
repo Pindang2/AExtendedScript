@@ -17,6 +17,7 @@ ctest --test-dir out/macos --output-on-failure --parallel 1 -V
 node tests/wrapper_tests.js
 node tests/app_command_tests.js
 node tests/bootstrap_tests.js
+node tests/macos_ae_capture_smoke_tests.js
 python3 tests/macos_bundle_tests.py out/macos/AExtendedScript.plugin
 xcrun vtool -show-build out/macos/AExtendedScript.plugin/Contents/MacOS/AExtendedScript
 codesign --verify --strict out/macos/AExtendedScript.plugin
@@ -42,4 +43,4 @@ xcrun DeRez -only PiPL -useDF out/macos/AExtendedScript.plugin/Contents/Resource
 
 ## 다음 작업
 
-사용자 허락을 받고 AE 전용 `Plug-ins` 디렉터리에 이 개발판을 임시로 하나만 설치한다. 기존 플러그인과 사용자 프로젝트를 보존하고, AE를 재시작해 로드 로그를 확인한 뒤 `tests/macos_ae_startup_smoke.jsx`로 자동 `appx`·`isReady()`·읽기 전용 호출을 확인한다. 그 뒤 작은 컴포지션에서 8/16/32bpc 및 Quarter/Full 캡처를 검증한다. 기존 Windows 호스트 빌드·언어·모듈 검증을 유지한다. macOS 효과 모듈의 쓰기 경로와 기존 Windows 전용 JSX 조건을 해제하지 않았다.
+사용자 허락을 받고 AE 전용 `Plug-ins` 디렉터리에 이 개발판을 임시로 하나만 설치한다. 기존 플러그인과 사용자 프로젝트를 보존하고, AE를 재시작해 로드 로그를 확인한 뒤 `tests/macos_ae_startup_smoke.jsx`로 자동 `appx`·`isReady()`·읽기 전용 호출을 확인한다. 그 뒤 일회용 빈 프로젝트에서 `tests/macos_ae_capture_smoke.jsx`로 8/16/32bpc × Quarter/Full 캡처의 PNG 헤더와 크기를 확인한다. 이 스모크는 스크립트의 파일 쓰기 권한을 변경하지 않으며, 픽셀 수준 검증과 `storeCurrentCompView()`의 실제 호스트 쓰기 검증을 대체하지 않는다. 캡처 스모크 자체의 오류 감지·정리 분기는 모의 테스트를 통과했다 (`out/macos-capture-smoke-mock.log`). 기존 Windows 호스트 빌드·언어·모듈 검증을 유지한다. macOS 효과 모듈의 쓰기 경로와 기존 Windows 전용 JSX 조건을 해제하지 않았다.
