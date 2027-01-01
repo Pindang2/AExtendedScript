@@ -70,7 +70,20 @@ void test_curves() {
 
 void test_hue_saturation() {
     using namespace aex;
-    const std::vector<std::uint8_t> original(180);
+    std::vector<std::uint8_t> original(180);
+    expect_error([&] { replace_hue_saturation(original, 0, {-35}); }, "Reject a size-only match before writing");
+    for (int color = 0; color < 6; ++color) {
+        for (int edge = 0; edge < 4; ++edge) {
+            const auto angle = (315 + 60 * color + 30 * edge) % 360;
+            const auto offset = 12 + color * 28 + edge * 4;
+            original[offset] = static_cast<std::uint8_t>(angle);
+            original[offset + 1] = static_cast<std::uint8_t>(angle >> 8);
+        }
+    }
+    auto invalid = original;
+    invalid[12 + 5 * 28 + 1] = 0xff;
+    expect_error([&] { replace_hue_saturation(invalid, 0, {10}); }, "Reject an invalid last color window");
+    expect(invalid[0] == 0, "Detect a layout mismatch before changing the master");
     auto live = original;
     replace_hue_saturation(live, 0, {-35, -100, 50});
     expect(hue_saturation_fields(live).find("|-35,-100,50|") == 0, "Signed Master values round-trip");

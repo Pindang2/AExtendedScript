@@ -132,4 +132,14 @@ for (const [options, platform, code] of [
 }
 host.executeCommand = () => { throw new Error('Host dispatch failure'); };
 refuses('COMMAND_EXECUTION_FAILED', () => api.run(split), split);
+const legacy = fixture({ version: '16.1.3x5', findMenuCommandId: name => name === 'Split Layer' ? 2158 : 0 });
+legacy.comp.selectedLayers = [new AVLayer()];
+assert.equal(legacy.api.search('split layer')[0].available, true);
+assert.equal(legacy.api.run(split).id, 2158);
+legacy.host.findMenuCommandId = () => 999;
+assert.equal(legacy.api.search('split layer')[0].blockedBy, 'COMMAND_ID_MISMATCH');
+refuses('COMMAND_ID_MISMATCH', () => legacy.api.run(split), split);
+delete legacy.host.findMenuCommandId;
+refuses('COMMAND_ID_MISMATCH', () => legacy.api.run(split), split);
+assert.deepEqual(legacy.executed, [2158]);
 console.log('App command: catalog, search, environment, selection guards and dispatch contract passed');

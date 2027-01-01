@@ -1,6 +1,8 @@
 /* AExtendedScript. ExtendScript / ES3 compatible. */
 (function (global, embeddedBinaryPath) {
-    if (global.appx && global.appx.version === "0.9.1" && global.appx.comp && global.appx.propertyManager &&
+    var buildTarget = "windows-x64/ae-cc2019";
+    if (global.appx && global.appx.version === "0.9.1" && global.appx.buildTarget === buildTarget &&
+        global.appx.comp && global.appx.propertyManager &&
         typeof global.appx.propertyManager.apply === "function" &&
         typeof global.appx.propertyManager.probeGradient === "function" &&
         typeof global.appx.propertyManager.applyGradientPreset === "function" &&
@@ -92,10 +94,14 @@
         return result;
     }
 
+    function isCC2019() {
+        return typeof app !== "undefined" && /^16\.\d+(\.\d+)*(x\d+)?$/.test(app.version);
+    }
+
     function compProject() {
-        if (typeof app === "undefined" || app.version !== "26.5x89" ||
+        if (typeof app === "undefined" || (!isCC2019() && app.version !== "26.5x89") ||
             app.isRenderEngine || !/^Windows\/64\b/.test($.os)) {
-            throw apiError("UNSUPPORTED_BUILD", "This API requires desktop After Effects 26.5x89 on Windows x64");
+            throw apiError("UNSUPPORTED_BUILD", "This API requires desktop After Effects CC 2019 or 26.5x89 on Windows x64");
         }
         if (app.isoLanguage !== "en_US") {
             throw apiError("UNSUPPORTED_LANGUAGE", "This API is supported with the en_US UI");
@@ -238,6 +244,27 @@
         return Object.prototype.hasOwnProperty.call(jsxCodecs, type) || type === "LAYER_INDEX" || type === "MASK_INDEX";
     }
 
+    function currentLayer(project, comp, layer) {
+        if (!project || !comp || !isValid(comp) || project.itemByID(comp.id) !== comp) { return false; }
+        if (!isCC2019()) { return project.layerByID(layer.id) === layer; }
+        return integerInRange(layer.index, 1, comp.numLayers) && comp.layer(layer.index) === layer;
+    }
+
+    // CC 2019 has no JSX Layer.id. Keep the bridge's persistent-ID contract even after reordering.
+    function nativeLayerId(comp, layer) {
+        if (!isCC2019()) { return layer.id; }
+        var library = requireBridge();
+        if (typeof library.getLayerIdByIndex !== "function") {
+            throw apiError("BRIDGE_UNAVAILABLE", "Install the Windows x64 CC 2019 build of AExtendedScript");
+        }
+        var index = layer.index;
+        var id = library.getLayerIdByIndex(String(comp.id), String(index));
+        if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647 || comp.layer(index) !== layer) {
+            throw apiError("NATIVE_OPERATION_FAILED", library.getLastError() || "Cannot resolve the current layer ID");
+        }
+        return Number(id);
+    }
+
     function liveProperty(property, allowGroup) {
         var isProperty;
         var scope = null;
@@ -248,8 +275,7 @@
                 var layer = property.propertyGroup(property.propertyDepth);
                 var comp = layer && layer.containingComp;
                 var project = app.project;
-                if (project && comp && isValid(comp) && project.itemByID(comp.id) === comp &&
-                    project.layerByID(layer.id) === layer) {
+                if (currentLayer(project, comp, layer)) {
                     scope = { layer: layer, comp: comp, project: project, parent: property.parentProperty };
                 }
             }
@@ -298,7 +324,7 @@
         if (typeof library.probeGradient !== "function") {
             throw apiError("BRIDGE_UNAVAILABLE", "The loaded binary has no gradient probe");
         }
-        var result = library.probeGradient(String(scope.comp.id), String(scope.layer.id),
+        var result = library.probeGradient(String(scope.comp.id), String(nativeLayerId(scope.comp, scope.layer)),
             path.join("|"), typeof time === "undefined" ? "" : timeTicks(time));
         if (!result) { throw apiError("NATIVE_OPERATION_FAILED", library.getLastError() || "Gradient probe failed"); }
         var failure = /^!([A-Z_]+)\|(.+)$/.exec(result);
@@ -364,7 +390,7 @@
             if (typeof library.inspectEffectParameter !== "function") {
                 throw apiError("BRIDGE_UNAVAILABLE", "The loaded binary has no effect metadata bridge");
             }
-            var result = library.inspectEffectParameter(String(scope.comp.id), String(scope.layer.id),
+            var result = library.inspectEffectParameter(String(scope.comp.id), String(nativeLayerId(scope.comp, scope.layer)),
                 String(info.effectIndex), info.effectMatchName, info.propertyMatchName);
             var fields = /^([1-9]\d{0,9})\|(-?\d{1,10})\|(\d{1,10})$/.exec(result);
             if (!fields) {
@@ -824,7 +850,7 @@
         return { incoming: property.keyInInterpolationType(index), outgoing: property.keyOutInterpolationType(index),
             inEase: property.keyInTemporalEase(index), outEase: property.keyOutTemporalEase(index),
             continuous: property.keyTemporalContinuous(index), autoBezier: property.keyTemporalAutoBezier(index),
-            label: property.keyLabel(index) };
+            label: isCC2019() ? null : property.keyLabel(index) };
     }
 
     function sameGradientEase(first, second) {
@@ -844,7 +870,7 @@
             property.setTemporalContinuousAtKey(index, state.continuous);
             property.setTemporalAutoBezierAtKey(index, state.autoBezier);
         }
-        property.setLabelAtKey(index, state.label);
+        if (state.label !== null) { property.setLabelAtKey(index, state.label); }
         actual = gradientKeyState(property, index);
         if (actual.incoming !== state.incoming || actual.outgoing !== state.outgoing || actual.label !== state.label ||
             actual.continuous !== state.continuous || actual.autoBezier !== state.autoBezier ||
@@ -1314,7 +1340,7 @@
     function customProperty(property) {
         var project = compProject();
         var isProperty;
-        var effect, parade, layer, comp, effectIndex, effectName, paramName, layerId, compId;
+        var effect, parade, layer, comp, effectIndex, effectName, paramName, compId;
         try {
             isProperty = property instanceof Property;
             if (isProperty && isValid(property)) {
@@ -1328,12 +1354,10 @@
                 }
                 layer = parade.propertyGroup(1);
                 comp = layer && layer.containingComp;
-                if (project && comp && isValid(comp) && project.itemByID(comp.id) === comp &&
-                    project.layerByID(layer.id) === layer) {
+                if (currentLayer(project, comp, layer)) {
                     effectIndex = effect.propertyIndex - 1;
                     effectName = effect.matchName;
                     paramName = property.matchName;
-                    layerId = layer.id;
                     compId = comp.id;
                 }
             }
@@ -1352,7 +1376,7 @@
             throw apiError("PRECONDITION_FAILED", "Wait for the Render Queue to finish before accessing a Custom Value");
         }
         return {
-            compId: compId, layerId: layerId, effectIndex: effectIndex,
+            compId: compId, layerId: nativeLayerId(comp, layer), effectIndex: effectIndex,
             effectName: effectName, paramName: paramName, layout: layout
         };
     }
@@ -1778,6 +1802,7 @@
 
     var api = {
         version: "0.9.1",
+        buildTarget: buildTarget,
         propertyManager: {
             describe: describeProperty, getValue: getPropertyValue, setValue: setPropertyValue,
             getValueAtTime: getPropertyValueAtTime, setValueAtTime: setPropertyValueAtTime,

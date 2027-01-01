@@ -37,6 +37,7 @@ function environment(ready = true, previous) {
 const first = environment();
 assert.equal(vm.runInContext(script, first.context), 'AExtendedScript:ready:0.9.1');
 assert.equal(first.global.appx.version, '0.9.1');
+assert.equal(first.global.appx.buildTarget, 'windows-x64/ae-cc2019');
 assert.equal(typeof first.global.appx.getCurrentCompView, 'function');
 assert.equal(typeof first.global.appx.storeCurrentCompView, 'function');
 assert.equal(typeof first.global.appx.appCommand.search, 'function');

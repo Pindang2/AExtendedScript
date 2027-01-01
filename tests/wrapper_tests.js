@@ -60,6 +60,7 @@ let hueResult = '2|2|1|1|-35,0,0|340,355,5,20,-60,0,15|15,45,75,105,0,0,0|75,105
 const levelsResult = '0|0|0|1|0,1,2,0,1|0,1,1,0,1|0,1,1,0,1|0,1,1,0,1|0,1,1,0,1';
 let inspectorResult = '1|2|2|2|11|1644|010001000000000000000000|' + arbBytes.toString('base64');
 let parameterResult = '2|4|5';
+let resolvedId = '77';
 const context = vm.createContext({
     $: { global, fileName: 'C:/plugins/AExtendedScript.jsx', os: 'Windows/64 10.0' },
     app: host,
@@ -77,6 +78,7 @@ const context = vm.createContext({
         this.getLastError = () => 'No active composition';
         this.storeCurrentCompView = (target, full) => { calls.push(['store', target, full]); return stored; };
         this.getMostRecentlyUsedCompId = () => recentId;
+        this.getLayerIdByIndex = (...args) => { calls.push(['resolve', ...args]); return resolvedId; };
         this.compTimelineDisplay = (...args) => { calls.push(['timeline', ...args]); return timelineResult; };
         this.inspectCustomValue = (...args) => { calls.push(['inspect', ...args]); return inspectorResult; };
         this.inspectEffectParameter = (...args) => { calls.push(['metadata', ...args]); return parameterResult; };
@@ -337,4 +339,37 @@ assert.throws(() => propertyManager.apply(arbProperty, portableCurve, {keyIndex:
     {code: 'WRITE_NOT_CONFIRMED'});
 assert.equal(calls.slice(before).filter(call => call[0] === 'curves').length, 1,
     'Unconfirmed writes must not be repeated');
-console.log('JSX source: validation, Unicode, strict JSON fallback, lifecycle and optional manual lookup passed');
+// CC 2019 has Item.id, but neither Layer.id nor Project.layerByID.
+delete host.project.layerByID;
+delete layer.id;
+comp.numLayers = 2;
+layer.index = 2;
+comp.layer = index => index === layer.index ? layer : null;
+recentId = '42';
+for (const version of ['16.0', '16.0.1x48', '16.1.3x5']) {
+    host.version = version;
+    assert.equal(compApi.getMostRecentlyUsed(), comp);
+}
+before = calls.length;
+assert.equal(propertyManager.getValue(scalarProperty), checkboxValue);
+assert.equal(calls.length, before, 'Ordinary CC 2019 reads remain JSX-only');
+assert.equal(propertyManager.describe(arbProperty).paramTypeStatus, 'verified');
+assert.deepEqual(calls.slice(before), [
+    ['resolve', '42', '2'], ['metadata', '42', '77', '1', 'ADBE CurvesCustom', 'ADBE CurvesCustom-0001']
+]);
+layer.index = 1;
+curvesResult = '0|0|0|1|0,0;255,255|0,0;255,255|0,0;255,255|0,0;255,255|0,0;255,255';
+curves.setPoints(arbProperty, 'rgb', [[0, 0], [255, 255]]);
+assert.deepEqual(calls.at(-2), ['resolve', '42', '1']);
+assert.deepEqual(calls.at(-1), ['curves', '42', '77', '1', '2', '', '0', '0,0;255,255']);
+for (resolvedId of ['', '0', '2147483648', '77x']) {
+    assert.throws(() => curves.get(arbProperty), { code: 'NATIVE_OPERATION_FAILED' });
+    assert.equal(calls.at(-1)[0], 'resolve');
+}
+comp.layer = () => ({});
+assert.throws(() => curves.get(arbProperty), { code: 'PROPERTY_NOT_FOUND' });
+for (const version of ['15.1x1', '16.invalid', '17.0x1']) {
+    host.version = version;
+    assert.throws(() => compApi.getMostRecentlyUsed(), { code: 'UNSUPPORTED_BUILD' });
+}
+console.log('JSX source: validation, lifecycle, CC 2019 layer identity and version guards passed');

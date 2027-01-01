@@ -390,7 +390,7 @@ private:
     }
 };
 
-bool verified_effect_module(const wchar_t* name) {
+bool supported_effect_module(const wchar_t* name) {
     const auto module = GetModuleHandleW(name);
     if (!module) return false;
     std::wstring filename(32768, L'\0');
@@ -406,8 +406,10 @@ bool verified_effect_module(const wchar_t* name) {
     if (!VerQueryValueW(info.data(), L"\\", &block, &block_size) || block_size < sizeof(VS_FIXEDFILEINFO))
         return false;
     const auto* version = static_cast<const VS_FIXEDFILEINFO*>(block);
-    return version && version->dwSignature == VS_FFI_SIGNATURE &&
-        version->dwFileVersionMS == MAKELONG(5, 26) && version->dwFileVersionLS == MAKELONG(89, 0);
+    if (!version || version->dwSignature != VS_FFI_SIGNATURE) return false;
+    // CC 2019 is experimental. Each codec still checks the live block before writing.
+    return HIWORD(version->dwFileVersionMS) == 16 ||
+        (version->dwFileVersionMS == MAKELONG(5, 26) && version->dwFileVersionLS == MAKELONG(89, 0));
 }
 
 A_long key_at_time(const CustomStream& target, const A_Time& time, A_long count) {
@@ -432,8 +434,8 @@ std::string curve_fields(const std::vector<std::uint8_t>& bytes) {
 }
 
 void require_custom_write(const CustomStream& target, const wchar_t* module) {
-    if (!verified_effect_module(module))
-        throw CustomValueError("UNSUPPORTED_EFFECT_BUILD", "Writing requires the loaded effect build 26.5.0.89");
+    if (!supported_effect_module(module))
+        throw CustomValueError("UNSUPPORTED_EFFECT_BUILD", "Writing requires a loaded effect from CC 2019 (16.x) or 26.5.0.89");
     AEGP_LayerFlags flags{};
     check(target.layers->AEGP_GetLayerFlags(target.layer, &flags), "Get layer flags for Custom Value");
     if (flags & AEGP_LayerFlag_LOCKED)
@@ -603,6 +605,25 @@ A_long most_recent_comp_id() {
     A_long id = 0;
     check(items->AEGP_GetItemID(item, &id), "Get recent composition ID");
     if (id <= 0) throw std::runtime_error("AE returned an invalid recent composition ID");
+    return id;
+}
+
+AEGP_LayerIDVal layer_id_at_index(A_long comp_id, A_long one_based_index) {
+    auto* basic = require_host("Layer ID lookup");
+    Suite<AEGP_ItemSuite9> items(basic, kAEGPItemSuite, kAEGPItemSuiteVersion9);
+    Suite<AEGP_CompSuite11> comps(basic, kAEGPCompSuite, kAEGPCompSuiteVersion11);
+    Suite<AEGP_LayerSuite8> layers(basic, kAEGPLayerSuite, kAEGPLayerSuiteVersion8);
+    AEGP_ItemH item = nullptr;
+    const auto comp = project_comp(basic, *items.get(), *comps.get(), comp_id, item);
+    A_long count = 0;
+    check(layers->AEGP_GetCompNumLayers(comp, &count), "Count composition layers");
+    if (one_based_index < 1 || one_based_index > count) throw std::runtime_error("Layer index is out of range");
+    AEGP_LayerH layer = nullptr;
+    check(layers->AEGP_GetCompLayerByIndex(comp, one_based_index - 1, &layer), "Get layer by index");
+    if (!layer) throw std::runtime_error("Layer is no longer in the composition");
+    AEGP_LayerIDVal id = AEGP_LayerIDVal_NONE;
+    check(layers->AEGP_GetLayerID(layer, &id), "Get layer ID");
+    if (id <= 0) throw std::runtime_error("AE returned an invalid layer ID");
     return id;
 }
 

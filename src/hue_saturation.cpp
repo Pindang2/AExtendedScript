@@ -32,18 +32,21 @@ void write_signed(std::uint8_t* data, std::int32_t value) {
         data[i] = static_cast<std::uint8_t>(bits >> (8 * i));
 }
 
+bool valid_arc(const std::array<std::int32_t, 4>& edges) {
+    for (auto angle : edges) if (angle < 0 || angle >= 360) return false;
+    int span = 0;
+    for (std::size_t i = 1; i < edges.size(); ++i)
+        span += (edges[i] - edges[i - 1] + 360) % 360;
+    return span > 0 && span < 360;
+}
+
 void validate_window(const HueSaturationChanges& changes) {
     const auto start = changes.begin() + master_fields;
     if (std::none_of(start, changes.end(), [](const auto& value) { return value.has_value(); })) return;
-    if (!std::all_of(start, changes.end(), [](const auto& value) {
-        return value && *value >= 0 && *value < 360;
-    })) {
+    if (!std::all_of(start, changes.end(), [](const auto& value) { return value.has_value(); })) {
         throw CustomValueError("INVALID_ARGUMENT", "Expected four hue window angles from 0 to 359");
     }
-    int span = 0;
-    for (auto edge = start + 1; edge != changes.end(); ++edge)
-        span += (**edge - **(edge - 1) + 360) % 360;
-    if (span == 0 || span >= 360)
+    if (!valid_arc({*changes[3], *changes[4], *changes[5], *changes[6]}))
         throw CustomValueError("INVALID_ARGUMENT", "Hue window angles must follow one nonempty arc around the color wheel");
 }
 
@@ -67,6 +70,13 @@ std::string hue_saturation_fields(const std::vector<std::uint8_t>& live) {
 void replace_hue_saturation(std::vector<std::uint8_t>& live, std::size_t range,
                             const HueSaturationChanges& changes) {
     validate_layout(live);
+    // This format has no fixed header. Check all six existing color windows before editing.
+    for (std::size_t i = 0; i < color_count; ++i) {
+        const auto* record = live.data() + (master_fields + i * range_fields) * word_size;
+        std::array<std::int32_t, 4> edges{};
+        for (std::size_t j = 0; j < edges.size(); ++j) edges[j] = read_signed(record + j * word_size);
+        if (!valid_arc(edges)) throw CustomValueError("UNSUPPORTED_LAYOUT", "Invalid live Hue/Saturation color window");
+    }
     if (range > color_count ||
         std::none_of(changes.begin(), changes.end(), [](const auto& value) { return value.has_value(); })) {
         throw CustomValueError("INVALID_ARGUMENT", "Expected a Hue/Saturation range and at least one changed setting");

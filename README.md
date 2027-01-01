@@ -1,5 +1,7 @@
 # AExtendedScript
 
+> **Windows x64 · After Effects CC 2019 실험판** — 이 브랜치는 AE 16.x 영문판을 대상으로 합니다. [설치 방법과 검증 범위](docs/cc2019.md)를 먼저 확인해주세요.
+
 After Effects의 ExtendScript에 몇 가지 기능을 추가해주는 플러그인(AEGP)입니다.
 
 제가 만들던 익스텐션에서 컴포지션의 현재 프레임을 이미지로 받아올 일이 있었는데, 이왕 만드는 김에 다른 스크립트에서도 아래처럼 불러다 쓸 수 있게 해두었습니다.

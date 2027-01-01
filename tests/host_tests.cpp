@@ -195,6 +195,16 @@ void configure() {
     comps.AEGP_SetShowBlendModes = [](AEGP_CompH, A_Boolean value) -> A_Err {
         shown_modes = value; return A_Err_NONE;
     };
+    layers.AEGP_GetCompNumLayers = [](AEGP_CompH, A_long* output) -> A_Err {
+        *output = 2; return A_Err_NONE;
+    };
+    layers.AEGP_GetCompLayerByIndex = [](AEGP_CompH, A_long index, AEGP_LayerH* output) -> A_Err {
+        expect(index == 0 || index == 1, "Convert a valid JSX index to a zero-based AEGP index");
+        *output = handle<AEGP_LayerH>(index + 1); return A_Err_NONE;
+    };
+    layers.AEGP_GetLayerID = [](AEGP_LayerH layer, AEGP_LayerIDVal* output) -> A_Err {
+        *output = layer == handle<AEGP_LayerH>(2) ? 77 : 89; return A_Err_NONE;
+    };
     layers.AEGP_GetLayerFromLayerID = [](AEGP_CompH, AEGP_LayerIDVal id, AEGP_LayerH* output) -> A_Err {
         *output = id == 77 ? handle<AEGP_LayerH>() : nullptr; return A_Err_NONE;
     };
@@ -437,6 +447,15 @@ int main(int argc, char** argv) {
         catch (const std::exception&) { missing_id = true; }
         expect(missing_id, "Reject a missing composition ID");
         balanced();
+        expect(aex::layer_id_at_index(42, 1) == 89, "CC 2019 first layer resolves to its ID");
+        expect(aex::layer_id_at_index(42, 2) == 77, "CC 2019 second layer resolves to its ID");
+        for (A_long index : {0, 3}) {
+            bool rejected = false;
+            try { aex::layer_id_at_index(42, index); }
+            catch (const std::exception&) { rejected = true; }
+            expect(rejected, "Reject an invalid CC 2019 layer index");
+            balanced();
+        }
         const auto sample = aex::inspect_custom_value(42, 77, 1, "ADBE CurvesCustom", "ADBE CurvesCustom-0001", A_Time{1, 2});
         expect(sample.wire_result() == "1|2|2|2|11|6|010001000001|AQABAAAB", "Report and encode an owned copy of the ARB");
         balanced();
@@ -554,6 +573,16 @@ int main(int argc, char** argv) {
             expect(entry && dll_status && dll_free, "Actual plugin exports");
             AEGP_GlobalRefcon refcon = nullptr;
             expect(entry(&basic, 1, 9, 42, &refcon) == A_Err_NONE, "Initialize the actual DLL entry point");
+            const auto resolve = reinterpret_cast<BridgeFunction>(GetProcAddress(module, "getLayerIdByIndex"));
+            expect(resolve != nullptr, "CC 2019 layer ID bridge is exported");
+            aex::es::TaggedData args[2]{}, resolved{};
+            char comp_id[] = "42", layer_index[] = "2";
+            args[0].type = args[1].type = aex::es::string;
+            args[0].data.string = comp_id;
+            args[1].data.string = layer_index;
+            expect(resolve(args, 2, &resolved) == aex::es::ok && resolved.type == aex::es::string &&
+                   std::strcmp(resolved.data.string, "77") == 0, "Resolve the second layer through the built DLL");
+            dll_free(resolved.data.string);
             expect(dll_status_text().find("\"state\":\"waiting\"") != std::string::npos,
                    "DLL entry point must defer initialization");
             nested_idle = true;

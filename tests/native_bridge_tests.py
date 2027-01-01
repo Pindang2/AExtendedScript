@@ -59,11 +59,11 @@ dll.ESFreeMem.restype = None
 dll.ESTerminate.restype = None
 assert dll.ESInitialize(None, 0) == (b'getCurrentCompView,storeCurrentCompView,getLastError,isReady,getStartupStatus,'
                                     b'getMostRecentlyUsedCompId,compTimelineDisplay,inspectCustomValue,accessCurves,accessLevels,accessHueSaturation,'
-                                    b'inspectEffectParameter,probeGradient')
+                                    b'inspectEffectParameter,probeGradient,getLayerIdByIndex')
 assert dll.ESGetVersion() == 0x000901
 for name in ('getCurrentCompView', 'storeCurrentCompView', 'getLastError', 'isReady', 'getStartupStatus',
              'getMostRecentlyUsedCompId', 'compTimelineDisplay', 'inspectCustomValue', 'accessCurves',
-             'accessLevels', 'accessHueSaturation', 'inspectEffectParameter', 'probeGradient'):
+             'accessLevels', 'accessHueSaturation', 'inspectEffectParameter', 'probeGradient', 'getLayerIdByIndex'):
     function = getattr(dll, name)
     function.argtypes = [c.POINTER(Tagged), c.c_int32, c.POINTER(Tagged)]
     function.restype = c.c_int32
@@ -111,6 +111,10 @@ for index, value in enumerate((b'2147483648', b'blendModes')):
     bad_id[index].type = 4
     bad_id[index].data.string = c.cast(c.c_char_p(value), c.c_void_p).value
 assert dll.compTimelineDisplay(bad_id, 2, c.byref(Tagged())) == 20
+assert dll.getLayerIdByIndex(None, 2, c.byref(Tagged())) == 20
+assert dll.getLayerIdByIndex(bad_id, 2, c.byref(Tagged())) == 20
+assert call('getLayerIdByIndex', '42', '2') == ''
+assert 'AEGP is not initialized' in call('getLastError')
 assert call('inspectCustomValue', '12', '54', '0', 'ADBE CurvesCustom', 'ADBE CurvesCustom-0001', '') == ''
 assert 'AEGP is not initialized' in call('getLastError')
 assert dll.inspectCustomValue(None, 6, c.byref(Tagged())) == 20

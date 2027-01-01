@@ -166,7 +166,7 @@ AEX_EXPORT A_Err EntryPointFunc(SPBasicSuite* basic, A_long, A_long,
 AEX_EXPORT char* ESInitialize(const TaggedData**, long) {
     static char signatures[] = "getCurrentCompView,storeCurrentCompView,getLastError,isReady,getStartupStatus,"
                                "getMostRecentlyUsedCompId,compTimelineDisplay,inspectCustomValue,accessCurves,accessLevels,"
-                               "accessHueSaturation,inspectEffectParameter,probeGradient";
+                               "accessHueSaturation,inspectEffectParameter,probeGradient,getLayerIdByIndex";
     return signatures;
 }
 
@@ -197,6 +197,16 @@ AEX_EXPORT long getStartupStatus(TaggedData*, long count, TaggedData* result) {
 AEX_EXPORT long getMostRecentlyUsedCompId(TaggedData*, long count, TaggedData* result) {
     if (count || !result) return aex::es::bad_arguments;
     return return_native_result(result, [] { return std::to_string(aex::most_recent_comp_id()); });
+}
+
+AEX_EXPORT long getLayerIdByIndex(TaggedData* args, long count, TaggedData* result) {
+    A_long comp = 0, index = 0;
+    if (!result || !args || count != 2 ||
+        args[0].type != aex::es::string || !args[0].data.string ||
+        args[1].type != aex::es::string || !args[1].data.string ||
+        !read_long(args[0].data.string, comp) || comp <= 0 ||
+        !read_long(args[1].data.string, index) || index <= 0) return aex::es::bad_arguments;
+    return return_native_result(result, [&] { return std::to_string(aex::layer_id_at_index(comp, index)); });
 }
 
 AEX_EXPORT long compTimelineDisplay(TaggedData* args, long count, TaggedData* result) {

@@ -34,6 +34,7 @@ Capture capture_current_comp(bool full);
 
 enum class TimelineDisplay { layer_names, blend_modes };
 A_long most_recent_comp_id();
+AEGP_LayerIDVal layer_id_at_index(A_long comp_id, A_long one_based_index);
 bool timeline_display(A_long item_id, TimelineDisplay setting, std::optional<bool> shown = std::nullopt);
 
 std::string inspect_effect_parameter(A_long comp_id, AEGP_LayerIDVal layer_id, AEGP_EffectIndex effect_index,

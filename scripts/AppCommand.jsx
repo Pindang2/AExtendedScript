@@ -51,12 +51,23 @@ var aexCreateAppCommand = function (host, os, apiError) {
         return result;
     }
 
+    var cc2019 = host && /^16\.\d+(\.\d+)*(x\d+)?$/.test(host.version);
+
     function environmentIssue() {
-        if (!host || host.isRenderEngine || host.version !== verifiedHost.build || !/^Windows\/64\b/.test(os)) {
+        if (!host || host.isRenderEngine || (!cc2019 && host.version !== verifiedHost.build) || !/^Windows\/64\b/.test(os)) {
             return "UNSUPPORTED_BUILD";
         }
         if (host.isoLanguage !== verifiedHost.language) { return "UNSUPPORTED_LANGUAGE"; }
         return null;
+    }
+
+    // The catalog was captured on 26.5. Never dispatch a stale command ID on 16.x.
+    function commandIssue(entry) {
+        if (!cc2019) { return null; }
+        try {
+            if (host.findMenuCommandId(entry[1]) === entry[2]) { return null; }
+        } catch (unavailable) {}
+        return "COMMAND_ID_MISMATCH";
     }
 
     function activeComp() {
@@ -142,13 +153,13 @@ var aexCreateAppCommand = function (host, os, apiError) {
                 if (haystack.indexOf(words[j]) < 0) { matches = false; break; }
             }
             if (!matches) { continue; }
-            var blockedBy = issue || (allowed(entry[3], comp) ? null : "PRECONDITION_FAILED");
+            var blockedBy = issue || commandIssue(entry) || (allowed(entry[3], comp) ? null : "PRECONDITION_FAILED");
             results.push({
                 alias: entry[0],
                 name: entry[1],
                 id: entry[2],
                 backend: backend,
-                build: verifiedHost.build,
+                build: cc2019 ? host.version : verifiedHost.build,
                 language: verifiedHost.language,
                 platform: verifiedHost.platform,
                 prerequisite: describe(entry[3]),
@@ -171,8 +182,11 @@ var aexCreateAppCommand = function (host, os, apiError) {
         if (!entry) { throw error("UNKNOWN_COMMAND", "Unknown command alias: " + alias, alias); }
         var issue = environmentIssue();
         if (issue) {
-            throw error(issue, "Command requires AE " + verifiedHost.build + " " + verifiedHost.language +
+            throw error(issue, "Command requires AE CC 2019 or " + verifiedHost.build + " " + verifiedHost.language +
                 " on " + verifiedHost.platform, alias);
+        }
+        if (commandIssue(entry)) {
+            throw error("COMMAND_ID_MISMATCH", "Cannot confirm the menu ID for " + entry[1], alias);
         }
         if (!allowed(entry[3], activeComp())) {
             throw error("PRECONDITION_FAILED", describe(entry[3]), alias);
